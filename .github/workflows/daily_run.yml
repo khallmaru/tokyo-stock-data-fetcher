@@ -11,8 +11,8 @@ on:
 jobs:
   run_script:
     runs-on: ubuntu-latest
-    # 再試行（最大3回・最大2回×60分待機）を考慮し、デフォルトの60分より長くする
-    timeout-minutes: 480
+    # スクリプト再試行（最大3回・2回×60分待機）を考慮し、デフォルトの60分より長くする
+    timeout-minutes: 720
     
     steps:
     # 1. GitHub上のあなたのコード（main.pyなど）をLinux内に引っ張ってくる（超重要）
@@ -32,8 +32,23 @@ jobs:
         pip install --upgrade pandas yfinance matplotlib openpyxl xlrd pyarrow selenium webdriver-manager holidays
 
     # 4. Pythonスクリプトを実行（全件バルクダウンロード）
+    # 品質チェック失敗（例: Yahoo の日足反映遅延で最新日が NaN のみ）時は
+    # 最大3回・1時間間隔で再試行する。main.py は冪等（既存 Parquet とマージ・重複排除）なので安全。
     - name: Run Python script
-      run: python main.py
+      run: |
+        rc=1
+        for attempt in 1 2 3; do
+          echo "=== Attempt $attempt ==="
+          if python main.py; then
+            rc=0
+            break
+          fi
+          if [ "$attempt" -lt 3 ]; then
+            echo "⚠️  失敗。1時間後に再試行します..."
+            sleep 3600
+          fi
+        done
+        exit $rc
 
     # 5. 生成されたすべてのデータ（Parquet / CSV）を自動的に GitHub へコミット＆プッシュする
     - name: Commit and Push all stock data
